@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>StreetRoots</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow+Condensed:wght@400;600;700&family=Barlow:wght@300;400;500&display=swap" rel="stylesheet" />
+<!-- Socket.io for signaling -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+  :root {
+    --black: #0a0a0a; --dark: #111111; --card: #1a1a1a; --border: #2a2a2a;
+    --red: #e8230a; --orange: #ff6b1a; --white: #f0ece4; --grey: #888; --grey-light: #bbb; --online: #2ecc71;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; background:var(--black); color:var(--white); font-family:'Barlow',sans-serif; overflow:hidden; }
+
+  /* AUTH */
+  #auth-screen { position:fixed; inset:0; background:var(--black); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:1000; transition:opacity .5s; }
+  #auth-screen.hidden { opacity:0; pointer-events:none; }
+  .auth-logo { text-align:center; margin-bottom:48px; }
+  .auth-logo h1 { font-family:'Bebas Neue',sans-serif; font-size:72px; letter-spacing:6px; background:linear-gradient(135deg,var(--red),var(--orange)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+  .auth-logo p { font-family:'Barlow Condensed',sans-serif; font-size:14px; letter-spacing:4px; color:var(--grey); text-transform:uppercase; margin-top:-8px; }
+  .auth-box { width:360px; background:var(--card); border:1px solid var(--border); padding:40px; }
+  .auth-tabs { display:flex; margin-bottom:32px; border-bottom:1px solid var(--border); }
+  .auth-tab { flex:1; padding:12px; text-align:center; font-family:'Barlow Condensed',sans-serif; font-size:14px; letter-spacing:2px; text-transform:uppercase; cursor:pointer; color:var(--grey); border-bottom:2px solid transparent; margin-bottom:-1px; transition:.2s; }
+  .auth-tab.active { color:var(--orange); border-bottom-color:var(--orange); }
+  .auth-field { margin-bottom:16px; }
+  .auth-field label { display:block; font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--grey); margin-bottom:6px; font-family:'Barlow Condensed',sans-serif; }
+  .auth-field input { width:100%; background:var(--dark); border:1px solid var(--border); color:var(--white); padding:12px 14px; font-family:'Barlow',sans-serif; font-size:14px; outline:none; transition:.2s; }
+  .auth-field input:focus { border-color:var(--orange); }
+  .auth-btn { width:100%; padding:14px; background:linear-gradient(135deg,var(--red),var(--orange)); border:none; color:var(--white); font-family:'Bebas Neue',sans-serif; font-size:20px; letter-spacing:3px; cursor:pointer; margin-top:8px; transition:.2s; }
+  .auth-btn:hover { opacity:.9; }
+  .auth-note { font-size:12px; color:var(--grey); text-align:center; margin-top:16px; }
+  #pending-screen { position:fixed; inset:0; background:var(--black); display:none; flex-direction:column; align-items:center; justify-content:center; z-index:999; }
+  #pending-screen.visible { display:flex; }
+  .pending-box { text-align:center; max-width:360px; }
+  .pending-icon { font-size:64px; margin-bottom:24px; }
+  .pending-box h2 { font-family:'Bebas Neue',sans-serif; font-size:36px; letter-spacing:3px; color:var(--orange); }
+  .pending-box p { color:var(--grey); margin-top:12px; line-height:1.6; }
+
+  /* APP */
+  #app { display:none; height:100vh; flex-direction:row; }
+  #app.visible { display:flex; }
+  #sidebar { width:70px; background:var(--dark); border-right:1px solid var(--border); display:flex; flex-direction:column; align-items:center; padding:16px 0; gap:4px; z-index:10; }
+  .brand-icon { font-family:'Bebas Neue',sans-serif; font-size:22px; letter-spacing:1px; color:var(--red); margin-bottom:16px; }
+  .nav-btn { width:46px; height:46px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--grey); border-radius:8px; transition:.2s; font-size:20px; position:relative; border:none; background:transparent; }
+  .nav-btn:hover, .nav-btn.active { background:rgba(255,107,26,.1); color:var(--orange); }
+  .nav-btn .badge { position:absolute; top:6px; right:6px; background:var(--red); color:#fff; font-size:10px; font-weight:700; min-width:16px; height:16px; border-radius:8px; display:flex; align-items:center; justify-content:center; padding:0 3px; font-family:'Barlow Condensed',sans-serif; }
+  .nav-sep { width:30px; height:1px; background:var(--border); margin:8px 0; }
+  .nav-spacer { flex:1; }
+  .avatar-sm { width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg,var(--red),var(--orange)); display:flex; align-items:center; justify-content:center; font-family:'Bebas Neue',sans-serif; font-size:16px; cursor:pointer; }
+  #conn-dot { width:8px; height:8px; border-radius:50%; background:#555; margin-bottom:8px; transition:.3s; }
+  #conn-dot.connected { background:var(--online); }
+
+  #panels { display:flex; flex:1; overflow:hidden; }
+  .panel { display:none; flex:1; flex-direction:column; overflow:hidden; }
+  .panel.active { display:flex; }
+
+  /* MESSAGES */
+  #msgs-panel { flex-direction:row!important; }
+  .conv-list { width:280px; border-right:1px solid var(--border); display:flex; flex-direction:column; }
+  .panel-header { padding:18px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-shrink:0; }
+  .panel-title { font-family:'Bebas Neue',sans-serif; font-size:26px; letter-spacing:2px; }
+  .icon-btn { background:none; border:none; color:var(--grey); font-size:18px; cursor:pointer; padding:6px; border-radius:6px; transition:.2s; }
+  .icon-btn:hover { color:var(--orange); background:rgba(255,107,26,.1); }
+  .search-bar { margin:12px 16px; background:var(--black); border:1px solid var(--border); display:flex; align-items:center; gap:8px; padding:8px 12px; }
+  .search-bar input { flex:1; background:none; border:none; outline:none; color:var(--white); font-size:13px; font-family:'Barlow',sans-serif; }
+  .conv-items { flex:1; overflow-y:auto; }
+  .conv-item { display:flex; align-items:center; gap:12px; padding:12px 16px; cursor:pointer; border-bottom:1px solid rgba(255,255,255,.04); transition:.15s; }
+  .conv-item:hover, .conv-item.active { background:rgba(255,107,26,.07); }
+  .conv-avatar { width:42px; height:42px; border-radius:50%; background:linear-gradient(135deg,#333,#555); display:flex; align-items:center; justify-content:center; font-family:'Bebas Neue',sans-serif; font-size:18px; flex-shrink:0; position:relative; }
+  .conv-avatar .online-dot { position:absolute; bottom:1px; right:1px; width:10px; height:10px; border-radius:50%; background:var(--online); border:2px solid var(--dark); }
+  .conv-info { flex:1; min-width:0; }
+  .conv-name { font-family:'Barlow Condensed',sans-serif; font-weight:600; font-size:15px; }
+  .conv-preview { font-size:12px; color:var(--grey); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+  .conv-meta { text-align:right; }
+  .conv-time { font-size:11px; color:var(--grey); }
+  .conv-unread { background:var(--red); color:#fff; font-size:10px; font-weight:700; min-width:18px; height:18px; border-radius:9px; display:flex; align-items:center; justify-content:center; margin-top:4px; }
+  .chat-area { flex:1; display:flex; flex-direction:column; }
+  .chat-header { padding:14px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; flex-shrink:0; }
+  .chat-header-info { flex:1; }
+  .chat-header-name { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:17px; }
+  .chat-header-status { font-size:12px; color:var(--online); }
+  .chat-actions { display:flex; gap:4px; }
+  .chat-messages { flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:12px; }
+  .msg { display:flex; gap:10px; max-width:70%; }
+  .msg.me { align-self:flex-end; flex-direction:row-reverse; }
+  .msg-avatar { width:28px; height:28px; border-radius:50%; background:linear-gradient(135deg,var(--red),var(--orange)); display:flex; align-items:center; justify-content:center; font-family:'Bebas Neue',sans-serif; font-size:12px; flex-shrink:0; align-self:flex-end; }
+  .msg-bubble { background:var(--card); border:1px solid var(--border); padding:10px 14px; }
+  .msg.me .msg-bubble { background:rgba(232,35,10,.15); border-color:rgba(232,35,10,.3); }
+  .msg-name { font-size:11px; color:var(--orange); font-family:'Barlow Condensed',sans-serif; letter-spacing:1px; margin-bottom:4px; }
+  .msg-text { font-size:14px; line-height:1.5; }
+  .msg-time { font-size:10px; color:var(--grey); margin-top:4px; text-align:right; }
+  .chat-input-area { padding:16px 20px; border-top:1px solid var(--border); display:flex; gap:10px; align-items:center; flex-shrink:0; }
+  .chat-input-wrap { flex:1; background:var(--card); border:1px solid var(--border); display:flex; align-items:center; gap:8px; padding:10px 14px; }
+  .chat-input-wrap input { flex:1; background:none; border:none; outline:none; color:var(--white); font-size:14px; font-family:'Barlow',sans-serif; }
+  .send-btn { background:linear-gradient(135deg,var(--red),var(--orange)); border:none; color:#fff; width:42px; height:42px; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:16px; flex-shrink:0; }
+
+  /* ═══════════════════════════════════════════════════
+     REAL CALL UI
+  ═══════════════════════════════════════════════════ */
+
+  /* Incoming call banner */
+  #incoming-call-banner {
+    position:fixed; top:20px; right:20px; z-index:9998;
+    background:var(--card); border:1px solid var(--orange);
+    width:300px; padding:20px; display:none;
+    animation: slideIn .3s ease;
+  }
+  #incoming-call-banner.visible { display:block; }
+  @keyframes slideIn { from{transform:translateX(320px);opacity:0} to{transform:none;opacity:1} }
+  .icb-caller { font-family:'Bebas Neue',sans-serif; font-size:28px; letter-spacing:2px; color:var(--white); }
+  .icb-type { font-size:13px; color:var(--grey); margin-top:2px; margin-bottom:16px; }
+  .icb-actions { display:flex; gap:10px; }
+  .icb-accept { flex:1; padding:10px; background:var(--online); border:none; color:#fff; font-family:'Bebas Neue',sans-serif; font-size:18px; letter-spacing:2px; cursor:pointer; }
+  .icb-reject { flex:1; padding:10px; background:var(--red); border:none; color:#fff; font-family:'Bebas Neue',sans-serif; font-size:18px; letter-spacing:2px; cursor:pointer; }
+
+  /* Active call full screen */
+  #call-screen {
+    position:fixed; inset:0; background:var(--black); z-index:9000;
+    display:none; flex-direction:column;
+  }
+  #call-screen.visible { display:flex; }
+
+  /* Video layout */
+  .call-video-area { flex:1; position:relative; background:#000; overflow:hidden; }
+  #remote-video { width:100%; height:100%; object-fit:cover; }
+  #local-video { position:absolute; bottom:20px; right:20px; width:160px; height:120px; object-fit:cover; border:2px solid var(--orange); z-index:10; background:#111; }
+  .call-video-placeholder { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .call-big-avatar { width:100px; height:100px; border-radius:50%; background:linear-gradient(135deg,var(--red),var(--orange)); display:flex; align-items:center; justify-content:center; font-family:'Bebas Neue',sans-serif; font-size:42px; margin-bottom:20px; }
+  .call-name-display { font-family:'Bebas Neue',sans-serif; font-size:48px; letter-spacing:4px; }
+  .call-status-display { font-size:16px; color:var(--grey); margin-top:8px; }
+  .call-wave { display:flex; gap:4px; align-items:center; height:32px; margin-top:20px; }
+  .call-wave span { width:4px; background:var(--orange); border-radius:2px; animation:wave .8s ease-in-out infinite; }
+  .call-wave span:nth-child(2){animation-delay:.1s;} .call-wave span:nth-child(3){animation-delay:.2s;} .call-wave span:nth-child(4){animation-delay:.3s;} .call-wave span:nth-child(5){animation-delay:.4s;}
+  @keyframes wave { 0%,100%{height:6px} 50%{height:28px} }
+
+  /* Call controls bar */
+  .call-controls-bar { padding:24px; display:flex; align-items:center; justify-content:center; gap:20px; background:rgba(0,0,0,.8); border-top:1px solid var(--border); flex-shrink:0; }
+  .call-ctrl { width:56px; height:56px; border-radius:50%; border:none; font-size:20px; cursor:pointer; transition:.2s; display:flex; align-items:center; justify-content:center; }
+  .call-ctrl:hover { transform:scale(1.1); }
+  .call-ctrl.mute { background:var(--card); color:var(--white); border:1px solid var(--border); }
+  .call-ctrl.mute.active { background:rgba(232,35,10,.2); border-color:var(--red); }
+  .call-ctrl.cam { background:var(--card); color:var(--white); border:1px solid var(--border); }
+  .call-ctrl.cam.active { background:rgba(232,35,10,.2); border-color:var(--red); }
+  .call-ctrl.end { background:var(--red); color:#fff; width:64px; height:64px; font-size:24px; }
+  .call-ctrl.speaker { background:var(--card); color:var(--white); border:1px solid var(--border); }
+  .call-timer { font-family:'Bebas Neue',sans-serif; font-size:18px; letter-spacing:2px; color:var(--grey); position:absolute; top:20px; left:50%; transform:translateX(-50%); }
+
+  /* CALLS PANEL */
+  .call-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:16px; padding:24px; flex:1; overflow-y:auto; }
+  .call-card { background:var(--card); border:1px solid var(--border); padding:20px; display:flex; flex-direction:column; align-items:center; gap:12px; transition:.2s; }
+  .call-card:hover { border-color:var(--orange); }
+  .call-card-avatar { width:64px; height:64px; border-radius:50%; background:linear-gradient(135deg,var(--red),var(--orange)); display:flex; align-items:center; justify-content:center; font-family:'Bebas Neue',sans-serif; font-size:28px; position:relative; }
+  .online-ring { position:absolute; inset:-3px; border-radius:50%; border:2px solid var(--online); }
+  .call-card h3 { font-family:'Barlow Condensed',sans-serif; font-size:16px; font-weight:600; }
+  .call-card p { font-size:12px; color:var(--grey); }
+  .call-card-btns { display:flex; gap:8px; }
+  .call-btn { padding:8px 14px; border:none; color:#fff; font-family:'Barlow Condensed',sans-serif; font-size:13px; letter-spacing:1px; cursor:pointer; transition:.15s; }
+  .call-btn:hover { opacity:.85; transform:translateY(-1px); }
+  .offline-badge { font-size:11px; color:var(--grey); font-family:'Barlow Condensed',sans-serif; letter-spacing:1px; }
+
+  /* TASKS */
+  .tasks-wrap { padding:24px; flex:1; overflow-y:auto; }
+  .tasks-header-row { display:flex; align-items:center; justify-content:space-between; margin-bottom:24px; }
+  .add-task-btn { padding:10px 20px; background:linear-gradient(135deg,var(--red),var(--orange)); border:none; color:#fff; font-family:'Bebas Neue',sans-serif; font-size:18px; letter-spacing:2px; cursor:pointer; }
+  .task-columns { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  .task-col { background:var(--card); border:1px solid var(--border); padding:16px; }
+  .task-col-title { font-family:'Barlow Condensed',sans-serif; font-size:13px; letter-spacing:2px; text-transform:uppercase; margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid var(--border); }
+  .task-col-title.todo { color:var(--grey-light); } .task-col-title.progress { color:var(--orange); } .task-col-title.done { color:var(--online); }
+  .task-card { background:var(--dark); border:1px solid var(--border); padding:14px; margin-bottom:10px; cursor:pointer; transition:.15s; }
+  .task-card:hover { border-color:var(--orange); }
+  .task-card h4 { font-family:'Barlow Condensed',sans-serif; font-size:15px; font-weight:600; margin-bottom:6px; }
+  .task-card p { font-size:12px; color:var(--grey); line-height:1.4; }
+  .task-card-footer { display:flex; align-items:center; justify-content:space-between; margin-top:10px; }
+  .task-assignee { font-size:11px; color:var(--orange); font-family:'Barlow Condensed',sans-serif; }
+  .task-approve-btn { padding:4px 10px; background:rgba(46,204,113,.1); border:1px solid rgba(46,204,113,.3); color:var(--online); font-size:11px; font-family:'Barlow Condensed',sans-serif; letter-spacing:1px; cursor:pointer; }
+
+  /* DESIGN STUDIO */
+  .studio-wrap { display:flex; flex:1; overflow:hidden; }
+  .studio-sidebar { width:200px; background:var(--card); border-right:1px solid var(--border); padding:16px; display:flex; flex-direction:column; gap:8px; overflow-y:auto; }
+  .studio-sidebar h3 { font-family:'Barlow Condensed',sans-serif; font-size:12px; letter-spacing:2px; text-transform:uppercase; color:var(--grey); margin-bottom:4px; padding-bottom:8px; border-bottom:1px solid var(--border); margin-top:8px; }
+  .tool-btn { padding:10px 12px; background:var(--dark); border:1px solid var(--border); color:var(--white); font-family:'Barlow Condensed',sans-serif; font-size:13px; letter-spacing:1px; cursor:pointer; transition:.15s; text-align:left; display:flex; align-items:center; gap:8px; }
+  .tool-btn:hover, .tool-btn.active { border-color:var(--orange); color:var(--orange); background:rgba(255,107,26,.07); }
+  .color-swatches { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; }
+  .swatch { width:32px; height:32px; cursor:pointer; border:2px solid transparent; transition:.15s; }
+  .swatch.active { border-color:var(--orange); }
+  .stroke-slider { width:100%; accent-color:var(--orange); margin-top:4px; }
+  .studio-canvas-area { flex:1; display:flex; flex-direction:column; }
+  .studio-toolbar { padding:10px 16px; border-bottom:1px solid var(--border); display:flex; gap:8px; align-items:center; flex-shrink:0; flex-wrap:wrap; }
+  .st-btn { padding:6px 14px; background:var(--dark); border:1px solid var(--border); color:var(--white); font-family:'Barlow Condensed',sans-serif; font-size:13px; letter-spacing:1px; cursor:pointer; transition:.15s; }
+  .st-btn:hover { border-color:var(--orange); color:var(--orange); }
+  .st-btn.export { background:linear-gradient(135deg,var(--red),var(--orange)); border:none; color:#fff; }
+  .canvas-wrap { flex:1; display:flex; align-items:center; justify-content:center; background:#0e0e0e; overflow:hidden; padding:24px; }
+  #design-canvas { cursor:crosshair; border:1px solid var(--border); max-width:100%; max-height:100%; }
+
+  /* MEMBERS */
+  .members-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:16px; padding:24px; overflow-y:auto; flex:1; }
+  .member-card { background:var(--card); border:1px solid var(--border); padding:20px; display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center; transition:.2s; }
+  .member-card:hover { border-color:var(--orange); }
+  .member-card-avatar { width:64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-family:'Bebas Neue',sans-serif; font-size:26px; }
+  .member-card h3 { font-family:'Barlow Condensed',sans-serif; font-size:16px; font-weight:600; }
+  .member-card p { font-size:12px; color:var(--grey); }
+  .member-role { font-size:11px; letter-spacing:1px; text-transform:uppercase; font-family:'Barlow Condensed',sans-serif; }
+  .role-owner { color:var(--orange); } .role-member { color:var(--grey); }
+  .member-actions { display:flex; gap:6px; margin-top:4px; }
+  .mem-btn { padding:5px 10px; border:1px solid var(--border); background:none; color:var(--grey); font-family:'Barlow Condensed',sans-serif; font-size:11px; letter-spacing:1px; cursor:pointer; transition:.15s; }
+  .mem-btn:hover { border-color:var(--orange); color:var(--orange); }
+  .mem-btn.danger:hover { border-color:var(--red); color:var(--red); }
+
+  /* ADMIN */
+  .admin-wrap { padding:24px; flex:1; overflow-y:auto; }
+  .admin-section { background:var(--card); border:1px solid var(--border); margin-bottom:20px; }
+  .admin-section-header { padding:16px 20px; border-bottom:1px solid var(--border); }
+  .admin-section-header h3 { font-family:'Bebas Neue',sans-serif; font-size:22px; letter-spacing:2px; }
+  .admin-row { display:flex; align-items:center; gap:14px; padding:14px 20px; border-bottom:1px solid rgba(255,255,255,.04); }
+  .admin-row:last-child { border-bottom:none; }
+  .admin-row-info { flex:1; }
+  .admin-row-name { font-family:'Barlow Condensed',sans-serif; font-size:15px; font-weight:600; }
+  .admin-row-sub { font-size:12px; color:var(--grey); margin-top:2px; }
+  .admin-row-actions { display:flex; gap:8px; }
+  .approve-btn { padding:7px 16px; background:rgba(46,204,113,.1); border:1px solid rgba(46,204,113,.3); color:var(--online); font-family:'Barlow Condensed',sans-serif; font-size:12px; letter-spacing:1px; cursor:pointer; }
+  .reject-btn { padding:7px 16px; background:rgba(232,35,10,.1); border:1px solid rgba(232,35,10,.3); color:var(--red); font-family:'Barlow Condensed',sans-serif; font-size:12px; letter-spacing:1px; cursor:pointer; }
+  .admin-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:24px; }
+  .stat-card { background:var(--card); border:1px solid var(--border); padding:20px; text-align:center; }
+  .stat-num { font-family:'Bebas Neue',sans-serif; font-size:42px; color:var(--orange); line-height:1; }
+  .stat-label { font-size:11px; color:var(--grey); letter-spacing:2px; text-transform:uppercase; font-family:'Barlow Condensed',sans-serif; margin-top:4px; }
+
+  /* NOTIFICATIONS */
+  .notif-list { padding:16px; flex:1; overflow-y:auto; }
+  .notif-item { display:flex; gap:14px; padding:14px; border-bottom:1px solid rgba(255,255,255,.04); cursor:pointer; transition:.15s; position:relative; }
+  .notif-item:hover { background:rgba(255,107,26,.05); }
+  .notif-item.unread::before { content:''; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--red); }
+  .notif-item.unread { background:rgba(232,35,10,.04); }
+  .notif-icon { width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0; }
+  .notif-icon.msg { background:rgba(255,107,26,.15); } .notif-icon.task { background:rgba(46,204,113,.15); } .notif-icon.call { background:rgba(52,152,219,.15); }
+  .notif-text { font-size:14px; line-height:1.4; }
+  .notif-text strong { color:var(--orange); }
+  .notif-time { font-size:11px; color:var(--grey); margin-top:4px; }
+
+  /* MODAL */
+  .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.8); z-index:900; display:none; align-items:center; justify-content:center; }
+  .modal-overlay.visible { display:flex; }
+  .modal { background:var(--card); border:1px solid var(--border); width:420px; max-height:80vh; overflow-y:auto; }
+  .modal-header { padding:20px 24px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+  .modal-title { font-family:'Bebas Neue',sans-serif; font-size:28px; letter-spacing:2px; }
+  .modal-body { padding:24px; }
+  .modal-field { margin-bottom:16px; }
+  .modal-field label { display:block; font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--grey); margin-bottom:6px; font-family:'Barlow Condensed',sans-serif; }
+  .modal-field input, .modal-field textarea, .modal-field select { width:100%; background:var(--dark); border:1px solid var(--border); color:var(--white); padding:10px 12px; font-family:'Barlow',sans-serif; font-size:14px; outline:none; }
+  .modal-field select option { background:var(--dark); }
+  .modal-field textarea { resize:vertical; height:80px; }
+  .modal-footer { padding:16px 24px; border-top:1px solid var(--border); display:flex; gap:10px; justify-content:flex-end; }
+  .modal-btn { padding:10px 24px; font-family:'Bebas Neue',sans-serif; font-size:18px; letter-spacing:2px; cursor:pointer; border:none; }
+  .modal-btn.primary { background:linear-gradient(135deg,var(--red),var(--orange)); color:#fff; }
+  .modal-btn.secondary { background:var(--dark); border:1px solid var(--border); color:var(--grey); }
+
+  ::-webkit-scrollbar { width:4px; } ::-webkit-scrollbar-track { background:transparent; } ::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+  #toast { position:fixed; bottom:24px; right:24px; background:var(--card); border:1px solid var(--border); border-left:3px solid var(--orange); padding:14px 20px; font-family:'Barlow Condensed',sans-serif; font-size:15px; letter-spacing:1px; z-index:9999; transform:translateX(200px); opacity:0; transition:.3s; max-width:280px; }
+  #toast.show { transform:translateX(0); opacity:1; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:none} }
+  .fade-in { animation:fadeIn .3s ease; }
+
+  /* Setup banner */
+  #setup-banner { background:rgba(255,107,26,.08); border:1px solid rgba(255,107,26,.3); padding:12px 20px; font-size:13px; color:var(--orange); font-family:'Barlow Condensed',sans-serif; letter-spacing:1px; display:flex; align-items:center; gap:10px; }
+  #setup-banner a { color:var(--white); text-decoration:underline; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<!-- AUTH -->
+<div id="auth-screen">
+  <div class="auth-logo">
+    <h1>STREETROOTS</h1>
+    <p>The Brand. The Crew. The Movement.</p>
+  </div>
+  <div class="auth-box">
+    <div class="auth-tabs">
+      <div class="auth-tab active" onclick="switchTab('login')">Login</div>
+      <div class="auth-tab" onclick="switchTab('register')">Join</div>
+    </div>
+    <div id="login-form">
+      <div class="auth-field"><label>Username</label><input id="login-user" type="text" placeholder="Your username" /></div>
+      <div class="auth-field"><label>Password</label><input id="login-pass" type="password" placeholder="••••••••" /></div>
+      <button class="auth-btn" onclick="doLogin()">ENTER</button>
+      <div class="auth-note">Demo: <strong>owner/1234</strong> or <strong>jay/1234</strong></div>
+    </div>
+    <div id="register-form" style="display:none">
+      <div class="auth-field"><label>Full Name</label><input id="reg-name" type="text" placeholder="Your name" /></div>
+      <div class="auth-field"><label>Username</label><input id="reg-user" type="text" placeholder="Choose a username" /></div>
+      <div class="auth-field"><label>Password</label><input id="reg-pass" type="password" placeholder="••••••••" /></div>
+      <div class="auth-field"><label>Role</label><input id="reg-role" type="text" placeholder="e.g. Designer, Marketing..." /></div>
+      <button class="auth-btn" onclick="doRegister()">REQUEST ACCESS</button>
+    </div>
+  </div>
+</div>
+
+<!-- PENDING -->
+<div id="pending-screen">
+  <div class="pending-box">
+    <div class="pending-icon">⏳</div>
+    <h2>AWAITING APPROVAL</h2>
+    <p>Your request has been sent.<br>You'll be notified once approved.</p>
+    <button class="auth-btn" style="margin-top:32px;width:100%" onclick="backToLogin()">BACK</button>
+  </div>
+</div>
+
+<!-- INCOMING CALL BANNER -->
+<div id="incoming-call-banner">
+  <div class="icb-caller" id="icb-caller-name">JAY WALKER</div>
+  <div class="icb-type" id="icb-call-type">📞 Incoming voice call...</div>
+  <div class="icb-actions">
+    <button class="icb-accept" onclick="acceptCall()">✓ ACCEPT</button>
+    <button class="icb-reject" onclick="rejectCall()">✕ DECLINE</button>
+  </div>
+</div>
+
+<!-- ACTIVE CALL SCREEN -->
+<div id="call-screen">
+  <div class="call-video-area">
+    <video id="remote-video" autoplay playsinline></video>
+    <video id="local-video" autoplay playsinline muted></video>
+    <div class="call-video-placeholder" id="call-placeholder">
+      <div class="call-big-avatar" id="call-big-av">JW</div>
+      <div class="call-name-display" id="call-display-name">JAY WALKER</div>
+      <div class="call-status-display" id="call-status-txt">Calling...</div>
+      <div class="call-wave" id="call-wave" style="display:none">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+    <div class="call-timer" id="call-timer" style="display:none">00:00</div>
+  </div>
+  <div class="call-controls-bar">
+    <button class="call-ctrl mute" id="btn-mute" onclick="toggleMute()" title="Mute">🎤</button>
+    <button class="call-ctrl cam" id="btn-cam" onclick="toggleCam()" title="Camera">📷</button>
+    <button class="call-ctrl end" onclick="endCall()" title="End call">📵</button>
+    <button class="call-ctrl speaker" onclick="toggleSpeaker()" title="Speaker">🔊</button>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="app">
+  <div id="sidebar">
+    <div class="brand-icon">SR</div>
+    <div id="conn-dot" title="Server connection"></div>
+    <button class="nav-btn active" onclick="switchPanel('msgs',this)" title="Messages">💬<span class="badge" id="msg-badge" style="display:none">3</span></button>
+    <button class="nav-btn" onclick="switchPanel('calls',this)" title="Calls">📞</button>
+    <button class="nav-btn" onclick="switchPanel('tasks',this)" title="Tasks">✅<span class="badge" id="task-badge">2</span></button>
+    <button class="nav-btn" onclick="switchPanel('studio',this)" title="Design Studio">🎨</button>
+    <button class="nav-btn" onclick="switchPanel('members',this)" title="Members">👥</button>
+    <button class="nav-btn" onclick="switchPanel('notifs',this)" title="Notifications">🔔<span class="badge" id="notif-badge">5</span></button>
+    <div class="nav-sep"></div>
+    <button class="nav-btn" onclick="switchPanel('admin',this)" title="Owner Panel" id="admin-nav" style="display:none">👑</button>
+    <div class="nav-spacer"></div>
+    <div class="avatar-sm" id="my-avatar" onclick="openProfile()">ME</div>
+  </div>
+
+  <div id="panels">
+
+    <!-- MESSAGES -->
+    <div class="panel active" id="msgs-panel">
+      <div class="conv-list">
+        <div class="panel-header">
+          <div class="panel-title">MESSAGES</div>
+          <button class="icon-btn" onclick="newConv()">✏️</button>
+        </div>
+        <div class="search-bar"><span>🔍</span><input type="text" placeholder="Search..." /></div>
+        <div class="conv-items" id="conv-list"></div>
+      </div>
+      <div class="chat-area" id="chat-area">
+        <div style="flex:1;display:flex;align-items:center;justify-content:center;color:var(--grey);text-align:center">
+          <div><div style="font-size:48px;margin-bottom:16px">💬</div><div style="font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:2px">SELECT A CONVERSATION</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CALLS -->
+    <div class="panel" id="calls-panel">
+      <div id="setup-banner">
+        ⚡ To enable real calls: deploy the server on Render, then update <code>SIGNAL_SERVER_URL</code> in the script below. <a onclick="showSetupGuide()">Setup guide →</a>
+      </div>
+      <div class="panel-header">
+        <div class="panel-title">CALLS</div>
+        <button class="icon-btn" onclick="startConference()" style="font-family:'Barlow Condensed',sans-serif;font-size:13px;letter-spacing:1px">👥 CONFERENCE</button>
+      </div>
+      <div class="call-grid" id="call-grid"></div>
+    </div>
+
+    <!-- TASKS -->
+    <div class="panel" id="tasks-panel">
+      <div class="tasks-wrap">
+        <div class="tasks-header-row">
+          <div class="panel-title">TASKS</div>
+          <button class="add-task-btn" onclick="openAddTask()">+ ADD TASK</button>
+        </div>
+        <div class="task-columns">
+          <div class="task-col"><div class="task-col-title todo">📋 TO DO</div><div id="todo-tasks"></div></div>
+          <div class="task-col"><div class="task-col-title progress">⚡ IN PROGRESS</div><div id="progress-tasks"></div></div>
+          <div class="task-col"><div class="task-col-title done">✅ DONE</div><div id="done-tasks"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DESIGN STUDIO -->
+    <div class="panel" id="studio-panel">
+      <div class="panel-header"><div class="panel-title">DESIGN STUDIO</div></div>
+      <div class="studio-wrap">
+        <div class="studio-sidebar">
+          <h3>Tools</h3>
+          <button class="tool-btn active" id="tool-draw" onclick="setTool('draw')">✏️ Draw</button>
+          <button class="tool-btn" id="tool-line" onclick="setTool('line')">📏 Line</button>
+          <button class="tool-btn" id="tool-rect" onclick="setTool('rect')">⬜ Rectangle</button>
+          <button class="tool-btn" id="tool-circle" onclick="setTool('circle')">⭕ Circle</button>
+          <button class="tool-btn" id="tool-text" onclick="setTool('text')">🔤 Text</button>
+          <button class="tool-btn" id="tool-erase" onclick="setTool('erase')">🧹 Erase</button>
+          <h3>Color</h3>
+          <div class="color-swatches" id="swatches"></div>
+          <div style="font-size:11px;color:var(--grey);font-family:'Barlow Condensed',sans-serif;letter-spacing:1px;margin-top:8px">Stroke Size</div>
+          <input class="stroke-slider" type="range" id="stroke-slider" min="1" max="30" value="4" />
+          <h3>Mockup</h3>
+          <button class="tool-btn" onclick="loadMockup('tshirt')">👕 T-Shirt</button>
+          <button class="tool-btn" onclick="loadMockup('hoodie')">🧥 Hoodie</button>
+          <button class="tool-btn" onclick="clearMockup()">✖ Remove</button>
+        </div>
+        <div class="studio-canvas-area">
+          <div class="studio-toolbar">
+            <button class="st-btn" onclick="undoCanvas()">↩ Undo</button>
+            <button class="st-btn" onclick="clearCanvas()">🗑 Clear</button>
+            <button class="st-btn" onclick="addTextToCanvas()">＋ Text</button>
+            <div style="flex:1"></div>
+            <button class="st-btn export" onclick="exportCanvas('png')">⬇ PNG</button>
+            <button class="st-btn export" onclick="exportCanvas('svg')">⬇ SVG</button>
+          </div>
+          <div class="canvas-wrap"><canvas id="design-canvas" width="700" height="500"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MEMBERS -->
+    <div class="panel" id="members-panel">
+      <div class="panel-header"><div class="panel-title">MEMBERS</div><div style="font-size:13px;color:var(--grey)" id="member-count-label"></div></div>
+      <div class="members-grid" id="members-grid"></div>
+    </div>
+
+    <!-- NOTIFICATIONS -->
+    <div class="panel" id="notifs-panel">
+      <div class="panel-header"><div class="panel-title">NOTIFICATIONS</div><button class="icon-btn" onclick="markAllRead()">Mark all read</button></div>
+      <div class="notif-list" id="notif-list"></div>
+    </div>
+
+    <!-- ADMIN -->
+    <div class="panel" id="admin-panel">
+      <div class="admin-wrap">
+        <div class="panel-title" style="margin-bottom:24px">OWNER PANEL 👑</div>
+        <div class="admin-stats" id="admin-stats"></div>
+        <div class="admin-section"><div class="admin-section-header"><h3>⏳ PENDING REQUESTS</h3></div><div id="pending-list"></div></div>
+        <div class="admin-section"><div class="admin-section-header"><h3>⚠️ REPORTS / FLAGS</h3></div><div id="reports-list"></div></div>
+        <div class="admin-section"><div class="admin-section-header"><h3>👥 ACTIVE MEMBERS</h3></div><div id="admin-members-list"></div></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- MODAL -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title" id="modal-title">MODAL</div><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-footer" id="modal-footer"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  ⚙️  CONFIGURATION — UPDATE THIS AFTER DEPLOYING SERVER
+// ═══════════════════════════════════════════════════════
+const SIGNAL_SERVER_URL = 'https://YOUR-APP-NAME.onrender.com';
+// ↑ After deploying the signaling server to Render.com, 
+//   paste your Render URL here and re-open the app.
+
+// Free STUN servers (Google + Cloudflare) + Free TURN (Open Relay Project)
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  {
+    // Open Relay Project - free TURN server for when STUN doesn't work
+    urls: 'turn:openrelay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject'
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject'
+  }
+];
+// ═══════════════════════════════════════════════════════
+
+// ── STATE ────────────────────────────────────────────────
+let currentUser = null, isOwner = false, socket = null;
+let peerConnection = null, localStream = null;
+let activeChatId = null, callPeer = null, callRoomId = null, currentCallType = 'audio';
+let isMuted = false, isCamOff = false, callStartTime = null, callTimerInterval = null;
+let canvasTool = 'draw', canvasColor = '#e8230a', canvasStroke = 4;
+let isDrawing = false, lastX = 0, lastY = 0, canvasHistory = [], snapShot = null, startX = 0, startY = 0;
+
+const colors = ['#e8230a','#ff6b1a','#fff','#0a0a0a','#2ecc71','#3498db','#f39c12','#9b59b6','#e74c3c','#1abc9c','#ffff00','#ff69b4'];
+
+const USERS = {
+  'owner': { name:'Alex Roots', pass:'1234', role:'Designer', isOwner:true, approved:true, avatar:'AR' },
+  'jay':   { name:'Jay Walker',  pass:'1234', role:'Marketing', isOwner:false, approved:true, avatar:'JW' },
+  'kira':  { name:'Kira Stone',  pass:'1234', role:'Photographer', isOwner:false, approved:true, avatar:'KS' },
+  'mike':  { name:'Mike Flow',   pass:'1234', role:'Content Creator', isOwner:false, approved:true, avatar:'MF' },
+};
+const CONVERSATIONS = [
+  { id:'c1', type:'dm', with:'jay',  lastMsg:'Yo check out the new drop design', time:'2m', unread:2 },
+  { id:'c2', type:'dm', with:'kira', lastMsg:'Photos are ready for review 📸',   time:'15m', unread:1 },
+  { id:'c3', type:'group', name:'CREW', members:['jay','kira','mike'], lastMsg:'Mike: Link drops Friday 🔥', time:'1h', unread:0 },
+];
+const MESSAGES = {
+  'c1': [{from:'jay',text:'Bro the new hoodie design is 🔥',time:'10:20'},{from:'me',text:'Facts, just sent you the updated mockup',time:'10:22'},{from:'jay',text:'Yo check out the new drop design',time:'10:45'}],
+  'c2': [{from:'kira',text:'Finished the shoot yesterday',time:'09:00'},{from:'kira',text:'Photos are ready for review 📸',time:'09:30'}],
+  'c3': [{from:'jay',text:'When is the next drop?',time:'08:00'},{from:'kira',text:'I say Friday, hype is building',time:'08:05'},{from:'mike',text:'Link drops Friday 🔥',time:'08:10'}],
+};
+const TASKS = [
+  {id:1,title:'Design Spring Collection',desc:'Create mockups for the spring line',assignee:'Jay',status:'todo'},
+  {id:2,title:'Social Media Campaign',desc:'Plan April campaign posts',assignee:'Mike',status:'progress'},
+  {id:3,title:'Product Photography',desc:'Shoot the new hoodie line',assignee:'Kira',status:'progress',needApproval:true},
+  {id:4,title:'Website Banner',desc:'Update with new collection',assignee:'Jay',status:'done'},
+];
+const NOTIFICATIONS = [
+  {id:1,type:'msg',text:'<strong>Jay</strong> sent you a message',time:'2 min ago',read:false},
+  {id:2,type:'task',text:'<strong>Kira</strong> completed: Product Photography',time:'15 min ago',read:false},
+  {id:3,type:'call',text:'Missed call from <strong>Mike</strong>',time:'1 hour ago',read:false},
+  {id:4,type:'msg',text:'<strong>Mike</strong> mentioned you in Crew chat',time:'2 hours ago',read:false},
+  {id:5,type:'task',text:'Task approved: Website Banner',time:'Yesterday',read:false},
+];
+
+// ── AUDIO ────────────────────────────────────────────────
+let audioCtx;
+function initAudio() { if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }
+function playNotifSound() {
+  try { initAudio();
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.connect(g);g.connect(audioCtx.destination);
+    o.type='sine';o.frequency.setValueAtTime(880,audioCtx.currentTime);o.frequency.setValueAtTime(1100,audioCtx.currentTime+.1);
+    g.gain.setValueAtTime(.3,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.4);
+    o.start();o.stop(audioCtx.currentTime+.4);
+  } catch(e){}
+}
+function playRingtone() {
+  stopRingtone(); initAudio();
+  window._ringtoneInterval = setInterval(()=>{
+    try {
+      [440,550,440,0].forEach((freq,i)=>{
+        if(!freq) return;
+        setTimeout(()=>{
+          const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+          o.connect(g);g.connect(audioCtx.destination);
+          o.type='sine';o.frequency.value=freq;
+          g.gain.setValueAtTime(.15,audioCtx.currentTime);
+          g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.3);
+          o.start();o.stop(audioCtx.currentTime+.3);
+        },i*200);
+      });
+    } catch(e){}
+  }, 1800);
+}
+function stopRingtone() { if(window._ringtoneInterval){clearInterval(window._ringtoneInterval);window._ringtoneInterval=null;} }
+
+function showToast(msg) {
+  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),3500);
+}
+
+// ── AUTH ──────────────────────────────────────────────────
+function switchTab(tab) {
+  document.querySelectorAll('.auth-tab').forEach((t,i)=>t.classList.toggle('active',(i===0&&tab==='login')||(i===1&&tab==='register')));
+  document.getElementById('login-form').style.display=tab==='login'?'block':'none';
+  document.getElementById('register-form').style.display=tab==='register'?'block':'none';
+}
+function doLogin() {
+  const u=document.getElementById('login-user').value.trim().toLowerCase();
+  const p=document.getElementById('login-pass').value;
+  if(USERS[u]&&USERS[u].pass===p) {
+    if(!USERS[u].approved){showPending();return;}
+    currentUser=u; isOwner=USERS[u].isOwner;
+    enterApp();
+  } else showToast('❌ Invalid credentials');
+}
+function doRegister() {
+  const name=document.getElementById('reg-name').value.trim();
+  const user=document.getElementById('reg-user').value.trim().toLowerCase();
+  const pass=document.getElementById('reg-pass').value;
+  const role=document.getElementById('reg-role').value.trim();
+  if(!name||!user||!pass){showToast('⚠️ Fill all fields');return;}
+  USERS[user]={name,pass,role,isOwner:false,approved:false,avatar:name.split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2)};
+  showPending();
+}
+function showPending(){document.getElementById('auth-screen').classList.add('hidden');document.getElementById('pending-screen').classList.add('visible');}
+function backToLogin(){document.getElementById('pending-screen').classList.remove('visible');document.getElementById('auth-screen').classList.remove('hidden');}
+
+function enterApp() {
+  document.getElementById('auth-screen').classList.add('hidden');
+  document.getElementById('app').classList.add('visible');
+  const u=USERS[currentUser];
+  document.getElementById('my-avatar').textContent=u.avatar;
+  if(isOwner) document.getElementById('admin-nav').style.display='flex';
+  initConvList(); initCallGrid(); initTasks(); initMembers(); initNotifs(); initAdminPanel();
+  initCanvas(); initSwatches();
+  connectSignalingServer();
+}
+
+// ═══════════════════════════════════════════════════════
+//  WEBRTC SIGNALING
+// ═══════════════════════════════════════════════════════
+function connectSignalingServer() {
+  if(SIGNAL_SERVER_URL.includes('YOUR-APP-NAME')) {
+    console.log('⚠️ Signaling server not configured — calls will not work until you deploy and update SIGNAL_SERVER_URL');
+    return;
+  }
+  try {
+    socket = io(SIGNAL_SERVER_URL, { transports:['websocket','polling'] });
+
+    socket.on('connect', ()=>{
+      document.getElementById('conn-dot').classList.add('connected');
+      socket.emit('register', currentUser);
+      showToast('🟢 Connected to call server');
+    });
+
+    socket.on('disconnect', ()=>{
+      document.getElementById('conn-dot').classList.remove('connected');
+    });
+
+    // Someone is calling us
+    socket.on('incoming-call', async ({ callerUsername, offer, callType, roomId }) => {
+      callPeer = callerUsername;
+      callRoomId = roomId;
+      currentCallType = callType;
+      const callerInfo = USERS[callerUsername];
+      document.getElementById('icb-caller-name').textContent = (callerInfo?.name||callerUsername).toUpperCase();
+      document.getElementById('icb-call-type').textContent = callType==='video'?'📹 Incoming video call...':'📞 Incoming voice call...';
+      document.getElementById('incoming-call-banner').classList.add('visible');
+      window._pendingOffer = offer;
+      playRingtone();
+    });
+
+    socket.on('call-answered', async ({ answer }) => {
+      if(peerConnection) {
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+      }
+    });
+
+    socket.on('call-rejected', ()=>{
+      stopRingtone();
+      closeCallScreen();
+      showToast('📵 Call declined');
+    });
+
+    socket.on('call-ended', ()=>{
+      stopRingtone();
+      closeCallScreen();
+      showToast('📵 Call ended');
+    });
+
+    socket.on('ice-candidate', async ({ candidate, fromUsername })=>{
+      if(peerConnection && candidate) {
+        try { await peerConnection.addIceCandidate(new RTCIceCandidate(candidate)); } catch(e){}
+      }
+    });
+
+    socket.on('online-users', (users)=>{
+      initCallGrid(users);
+    });
+
+  } catch(e) {
+    console.error('Signaling connection failed:', e);
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  WEBRTC CORE
+// ═══════════════════════════════════════════════════════
+async function startCall(targetUsername, callType) {
+  if(!socket || !socket.connected) {
+    showToast('⚠️ Not connected to call server. Deploy the signaling server first.');
+    return;
+  }
+  callPeer = targetUsername;
+  currentCallType = callType;
+  showCallScreen(USERS[targetUsername]?.name||targetUsername, 'Calling...', callType);
+  playRingtone();
+
+  try {
+    // Get local media
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: callType === 'video'
+    });
+    const localVideo = document.getElementById('local-video');
+    localVideo.srcObject = localStream;
+    localVideo.style.display = callType === 'video' ? 'block' : 'none';
+
+    // Create peer connection
+    peerConnection = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+
+    // Add local tracks
+    localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+    // When we get remote stream, show it
+    peerConnection.ontrack = (event) => {
+      const remoteVideo = document.getElementById('remote-video');
+      remoteVideo.srcObject = event.streams[0];
+      document.getElementById('call-placeholder').style.display = callType === 'video' ? 'none' : 'flex';
+      document.getElementById('call-wave').style.display = 'flex';
+      document.getElementById('call-status-txt').textContent = '🔊 Connected';
+      stopRingtone();
+      startCallTimer();
+    };
+
+    // Send ICE candidates to peer via server
+    peerConnection.onicecandidate = (event) => {
+      if(event.candidate) {
+        socket.emit('ice-candidate', { targetUsername: callPeer, candidate: event.candidate });
+      }
+    };
+
+    peerConnection.onconnectionstatechange = () => {
+      if(peerConnection.connectionState === 'failed') {
+        showToast('❌ Connection failed. Check your internet.');
+        endCall();
+      }
+    };
+
+    // Create offer
+    const offer = await peerConnection.createOffer();
+    await peerConnection.setLocalDescription(offer);
+
+    // Send offer to peer through signaling server
+    socket.emit('call-user', {
+      targetUsername,
+      offer,
+      callType,
+      callerUsername: currentUser
+    });
+
+  } catch(err) {
+    stopRingtone();
+    closeCallScreen();
+    if(err.name === 'NotAllowedError') {
+      showToast('🎤 Please allow microphone/camera access');
+    } else {
+      showToast('❌ Could not start call: ' + err.message);
+    }
+  }
+}
+
+async function acceptCall() {
+  document.getElementById('incoming-call-banner').classList.remove('visible');
+  stopRingtone();
+  showCallScreen(USERS[callPeer]?.name||callPeer, '🔊 Connecting...', currentCallType);
+
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: currentCallType === 'video'
+    });
+
+    const localVideo = document.getElementById('local-video');
+    localVideo.srcObject = localStream;
+    localVideo.style.display = currentCallType === 'video' ? 'block' : 'none';
+
+    peerConnection = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+
+    localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+    peerConnection.ontrack = (event) => {
+      const remoteVideo = document.getElementById('remote-video');
+      remoteVideo.srcObject = event.streams[0];
+      document.getElementById('call-placeholder').style.display = currentCallType === 'video' ? 'none' : 'flex';
+      document.getElementById('call-wave').style.display = 'flex';
+      document.getElementById('call-status-txt').textContent = '🔊 Connected';
+      startCallTimer();
+    };
+
+    peerConnection.onicecandidate = (event) => {
+      if(event.candidate) {
+        socket.emit('ice-candidate', { targetUsername: callPeer, candidate: event.candidate });
+      }
+    };
+
+    // Set remote offer and create answer
+    await peerConnection.setRemoteDescription(new RTCSessionDescription(window._pendingOffer));
+    const answer = await peerConnection.createAnswer();
+    await peerConnection.setLocalDescription(answer);
+
+    socket.emit('answer-call', {
+      callerUsername: callPeer,
+      answer,
+      roomId: callRoomId
+    });
+
+  } catch(err) {
+    closeCallScreen();
+    showToast('❌ Could not answer: ' + err.message);
+  }
+}
+
+function rejectCall() {
+  document.getElementById('incoming-call-banner').classList.remove('visible');
+  stopRingtone();
+  if(socket) socket.emit('reject-call', { callerUsername: callPeer, roomId: callRoomId });
+  callPeer = null;
+}
+
+function endCall() {
+  stopRingtone();
+  if(socket && callPeer) socket.emit('end-call', { targetUsername: callPeer, roomId: callRoomId });
+  if(peerConnection) { peerConnection.close(); peerConnection = null; }
+  if(localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  stopCallTimer();
+  closeCallScreen();
+  callPeer = null;
+  callRoomId = null;
+}
+
+function showCallScreen(name, status, type) {
+  const u = Object.entries(USERS).find(([k,v])=>v.name===name||k===name);
+  document.getElementById('call-big-av').textContent = u?u[1].avatar:name.slice(0,2).toUpperCase();
+  document.getElementById('call-display-name').textContent = name.toUpperCase();
+  document.getElementById('call-status-txt').textContent = status;
+  document.getElementById('call-wave').style.display = 'none';
+  document.getElementById('call-timer').style.display = 'none';
+  document.getElementById('call-screen').classList.add('visible');
+}
+
+function closeCallScreen() {
+  document.getElementById('call-screen').classList.remove('visible');
+  document.getElementById('remote-video').srcObject = null;
+  document.getElementById('local-video').srcObject = null;
+  stopCallTimer();
+  isMuted = false; isCamOff = false;
+  document.getElementById('btn-mute').classList.remove('active');
+  document.getElementById('btn-cam').classList.remove('active');
+}
+
+function startCallTimer() {
+  callStartTime = Date.now();
+  document.getElementById('call-timer').style.display = 'block';
+  callTimerInterval = setInterval(()=>{
+    const elapsed = Math.floor((Date.now() - callStartTime) / 1000);
+    const m = String(Math.floor(elapsed/60)).padStart(2,'0');
+    const s = String(elapsed%60).padStart(2,'0');
+    document.getElementById('call-timer').textContent = `${m}:${s}`;
+  }, 1000);
+}
+function stopCallTimer() {
+  if(callTimerInterval){clearInterval(callTimerInterval);callTimerInterval=null;}
+  document.getElementById('call-timer').style.display='none';
+}
+
+function toggleMute() {
+  isMuted = !isMuted;
+  if(localStream) localStream.getAudioTracks().forEach(t=>t.enabled=!isMuted);
+  document.getElementById('btn-mute').classList.toggle('active', isMuted);
+  document.getElementById('btn-mute').textContent = isMuted ? '🔇' : '🎤';
+}
+function toggleCam() {
+  isCamOff = !isCamOff;
+  if(localStream) localStream.getVideoTracks().forEach(t=>t.enabled=!isCamOff);
+  document.getElementById('btn-cam').classList.toggle('active', isCamOff);
+  document.getElementById('btn-cam').textContent = isCamOff ? '🚫' : '📷';
+}
+function toggleSpeaker() { showToast('🔊 Speaker toggle — works on mobile'); }
+
+function startConference() {
+  openModal('CONFERENCE CALL', `
+    <p style="color:var(--grey);margin-bottom:16px">Select members to invite</p>
+    ${Object.entries(USERS).filter(([k,v])=>v.approved&&k!==currentUser).map(([k,v])=>`
+    <label style="display:flex;align-items:center;gap:10px;padding:10px;cursor:pointer;border:1px solid var(--border);margin-bottom:8px">
+      <input type="checkbox" value="${k}" style="accent-color:var(--orange)">
+      <span style="font-family:'Barlow Condensed',sans-serif;font-size:15px">${v.name}</span>
+      <span style="font-size:12px;color:var(--grey);margin-left:auto">${v.role}</span>
+    </label>`).join('')}
+  `, [
+    { label:'START', action:()=>{
+      const selected=[...document.querySelectorAll('#modal-body input:checked')].map(i=>i.value);
+      if(!selected.length){showToast('⚠️ Select at least one member');return;}
+      closeModal();
+      if(socket) socket.emit('start-conference',{roomId:'conf-'+Date.now(),members:selected});
+      showToast('📞 Conference invites sent!');
+    }},
+    { label:'CANCEL', action:closeModal, secondary:true }
+  ]);
+}
+
+function showSetupGuide() {
+  openModal('SETUP GUIDE — REAL CALLS', `
+    <div style="font-family:'Barlow Condensed',sans-serif;line-height:1.8;font-size:15px;">
+      <p style="color:var(--orange);letter-spacing:1px;margin-bottom:12px">STEP-BY-STEP TO ENABLE REAL CALLS</p>
+      <p><strong style="color:var(--white)">1.</strong> Download the <code style="color:var(--orange)">streetroots-server</code> folder</p>
+      <p><strong style="color:var(--white)">2.</strong> Create a free account at <strong>render.com</strong></p>
+      <p><strong style="color:var(--white)">3.</strong> Click "New Web Service" → Connect your GitHub repo</p>
+      <p><strong style="color:var(--white)">4.</strong> Set Build Command: <code style="color:var(--orange)">npm install</code></p>
+      <p><strong style="color:var(--white)">5.</strong> Set Start Command: <code style="color:var(--orange)">npm start</code></p>
+      <p><strong style="color:var(--white)">6.</strong> Deploy — Render gives you a URL like <code style="color:var(--orange)">https://streetroots-xxx.onrender.com</code></p>
+      <p><strong style="color:var(--white)">7.</strong> In this file, replace <code style="color:var(--orange)">YOUR-APP-NAME</code> in <code>SIGNAL_SERVER_URL</code> with your Render URL</p>
+      <p style="margin-top:16px;color:var(--grey);font-size:13px">That's it! Members anywhere in the world can call each other for free. 🌍</p>
+    </div>
+  `, [{ label:'GOT IT', action:closeModal }]);
+}
+
+// ── CALLS PANEL ─────────────────────────────────────────
+function initCallGrid(onlineList=[]) {
+  const members = Object.entries(USERS).filter(([k,v])=>v.approved&&k!==currentUser);
+  const gradients = ['linear-gradient(135deg,#e8230a,#ff6b1a)','linear-gradient(135deg,#3498db,#2ecc71)','linear-gradient(135deg,#9b59b6,#e8230a)','linear-gradient(135deg,#f39c12,#e8230a)'];
+  document.getElementById('call-grid').innerHTML = members.map(([k,v],i)=>{
+    const isOnline = onlineList.includes(k);
+    return `<div class="call-card">
+      <div class="call-card-avatar" style="background:${gradients[i%gradients.length]}">
+        ${v.avatar}${isOnline?'<span class="online-ring"></span>':''}
+      </div>
+      <h3>${v.name}</h3>
+      <p>${v.role}</p>
+      ${isOnline
+        ? `<div class="call-card-btns">
+            <button class="call-btn" style="background:var(--red)" onclick="startCall('${k}','audio')">📞 Voice</button>
+            <button class="call-btn" style="background:var(--orange)" onclick="startCall('${k}','video')">📹 Video</button>
+           </div>`
+        : `<div class="offline-badge">● Offline</div>`
+      }
+    </div>`;
+  }).join('');
+}
+
+// ── MESSAGES ─────────────────────────────────────────────
+function initConvList() {
+  document.getElementById('conv-list').innerHTML=CONVERSATIONS.map(c=>convItemHTML(c)).join('');
+  updateMsgBadge();
+}
+function convItemHTML(c) {
+  const g=['linear-gradient(135deg,#e8230a,#ff6b1a)','linear-gradient(135deg,#3498db,#2ecc71)','linear-gradient(135deg,#9b59b6,#e8230a)'];
+  const bg=g[Math.floor(Math.random()*g.length)];
+  const initial=c.type==='group'?c.name[0]:(USERS[c.with]?.avatar||'?');
+  const name=c.type==='group'?c.name:(USERS[c.with]?.name||c.with);
+  return `<div class="conv-item${activeChatId===c.id?' active':''}" onclick="openChat('${c.id}')">
+    <div class="conv-avatar" style="background:${bg}">${initial}${c.unread===0&&c.type==='dm'?'<span class="online-dot"></span>':''}</div>
+    <div class="conv-info"><div class="conv-name">${name}</div><div class="conv-preview">${c.lastMsg}</div></div>
+    <div class="conv-meta"><div class="conv-time">${c.time}</div>${c.unread>0?`<div class="conv-unread">${c.unread}</div>`:''}</div>
+  </div>`;
+}
+function updateMsgBadge() {
+  const n=CONVERSATIONS.reduce((s,c)=>s+c.unread,0);
+  const b=document.getElementById('msg-badge'); b.style.display=n>0?'flex':'none'; b.textContent=n;
+}
+function openChat(id) {
+  activeChatId=id;
+  const c=CONVERSATIONS.find(x=>x.id===id); c.unread=0; initConvList();
+  const msgs=MESSAGES[id]||[];
+  const name=c.type==='group'?c.name:(USERS[c.with]?.name||c.with);
+  const initial=c.type==='group'?c.name[0]:(USERS[c.with]?.avatar||'?');
+  document.getElementById('chat-area').innerHTML=`
+    <div class="chat-header">
+      <div class="conv-avatar" style="width:38px;height:38px;font-size:15px;background:linear-gradient(135deg,var(--red),var(--orange))">${initial}</div>
+      <div class="chat-header-info"><div class="chat-header-name">${name.toUpperCase()}</div><div class="chat-header-status">${c.type==='group'?c.members.length+' members':'● Online'}</div></div>
+      <div class="chat-actions">
+        <button class="icon-btn" onclick="startCall('${c.with||''}','audio')" title="Voice call">📞</button>
+        <button class="icon-btn" onclick="startCall('${c.with||''}','video')" title="Video call">📹</button>
+      </div>
+    </div>
+    <div class="chat-messages fade-in" id="chat-msgs">${msgs.map(m=>msgHTML(m)).join('')}</div>
+    <div class="chat-input-area">
+      <div class="chat-input-wrap">
+        <button class="icon-btn">📎</button>
+        <input type="text" id="msg-input" placeholder="Message..." onkeydown="if(event.key==='Enter')sendMsg('${id}')" />
+        <button class="icon-btn">😊</button>
+      </div>
+      <button class="send-btn" onclick="sendMsg('${id}')">➤</button>
+    </div>`;
+  const el=document.getElementById('chat-msgs'); if(el) el.scrollTop=el.scrollHeight;
+}
+function msgHTML(m) {
+  const isMe=m.from==='me';
+  const u=USERS[m.from];
+  const av=isMe?(USERS[currentUser]?.avatar||'ME'):(u?.avatar||m.from[0]?.toUpperCase()||'?');
+  return `<div class="msg${isMe?' me':''}">
+    <div class="msg-avatar">${av}</div>
+    <div>${!isMe?`<div class="msg-name">${u?.name||m.from}</div>`:''}<div class="msg-bubble"><div class="msg-text">${m.text}</div><div class="msg-time">${m.time}</div></div></div>
+  </div>`;
+}
+function sendMsg(id) {
+  const inp=document.getElementById('msg-input'); const text=inp.value.trim(); if(!text) return;
+  if(!MESSAGES[id]) MESSAGES[id]=[];
+  const now=new Date(); const time=now.getHours()+':'+String(now.getMinutes()).padStart(2,'0');
+  MESSAGES[id].push({from:'me',text,time}); inp.value='';
+  const el=document.getElementById('chat-msgs');
+  if(el){el.innerHTML=MESSAGES[id].map(m=>msgHTML(m)).join('');el.scrollTop=el.scrollHeight;}
+  const c=CONVERSATIONS.find(x=>x.id===id); if(c){c.lastMsg=text;c.time='now';}
+  initConvList();
+}
+function newConv(){showToast('✏️ Connect to backend for real messaging!');}
+
+// ── TASKS ────────────────────────────────────────────────
+function initTasks() {
+  document.getElementById('todo-tasks').innerHTML=TASKS.filter(t=>t.status==='todo').map(taskHTML).join('');
+  document.getElementById('progress-tasks').innerHTML=TASKS.filter(t=>t.status==='progress').map(taskHTML).join('');
+  document.getElementById('done-tasks').innerHTML=TASKS.filter(t=>t.status==='done').map(taskHTML).join('');
+  const pending=TASKS.filter(t=>t.needApproval).length;
+  const tb=document.getElementById('task-badge'); tb.style.display=pending>0?'flex':'none'; tb.textContent=pending;
+}
+function taskHTML(t) {
+  return `<div class="task-card" onclick="viewTask(${t.id})">
+    <h4>${t.title}</h4><p>${t.desc}</p>
+    <div class="task-card-footer">
+      <div class="task-assignee">👤 ${t.assignee}</div>
+      ${t.needApproval&&isOwner?`<button class="task-approve-btn" onclick="event.stopPropagation();approveTask(${t.id})">✓ APPROVE</button>`:''}
+    </div>
+  </div>`;
+}
+function approveTask(id){const t=TASKS.find(x=>x.id===id);if(t){t.status='done';t.needApproval=false;initTasks();showToast('✅ Task approved!');playNotifSound();}}
+function viewTask(id){
+  const t=TASKS.find(x=>x.id===id);
+  openModal(t.title,`<p style="color:var(--grey);margin-bottom:16px">${t.desc}</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><div style="font-size:11px;color:var(--grey);letter-spacing:1px;text-transform:uppercase;font-family:'Barlow Condensed',sans-serif">Assignee</div><div style="margin-top:4px;font-family:'Barlow Condensed',sans-serif;font-size:15px">${t.assignee}</div></div><div><div style="font-size:11px;color:var(--grey);letter-spacing:1px;text-transform:uppercase;font-family:'Barlow Condensed',sans-serif">Status</div><div style="margin-top:4px;font-family:'Barlow Condensed',sans-serif;font-size:15px;color:var(--orange)">${t.status.toUpperCase()}</div></div></div>${t.needApproval&&isOwner?`<button onclick="approveTask(${t.id});closeModal()" style="margin-top:20px;width:100%;padding:12px;background:rgba(46,204,113,.1);border:1px solid rgba(46,204,113,.3);color:var(--online);font-family:'Barlow Condensed',sans-serif;font-size:14px;letter-spacing:1px;cursor:pointer">✓ APPROVE</button>`:''}`,
+  [{label:'CLOSE',action:closeModal,secondary:true}]);
+}
+function openAddTask(){
+  openModal('ADD TASK',`<div class="modal-field"><label>Title</label><input id="task-title" type="text" placeholder="Task name" /></div><div class="modal-field"><label>Description</label><textarea id="task-desc" placeholder="What needs to be done?"></textarea></div><div class="modal-field"><label>Assign To</label><select id="task-assign">${Object.entries(USERS).filter(([k,v])=>v.approved).map(([k,v])=>`<option value="${v.name}">${v.name}</option>`).join('')}</select></div><div class="modal-field"><label>Status</label><select id="task-status"><option value="todo">To Do</option><option value="progress">In Progress</option></select></div>`,
+  [{label:'CREATE',action:createTask},{label:'CANCEL',action:closeModal,secondary:true}]);
+}
+function createTask(){
+  const title=document.getElementById('task-title').value.trim();
+  const desc=document.getElementById('task-desc').value.trim();
+  const assignee=document.getElementById('task-assign').value;
+  const status=document.getElementById('task-status').value;
+  if(!title){showToast('⚠️ Enter a title');return;}
+  TASKS.push({id:Date.now(),title,desc,assignee,status});
+  closeModal(); initTasks(); showToast('✅ Task created!'); playNotifSound();
+}
+
+// ── MEMBERS ──────────────────────────────────────────────
+function initMembers(){
+  const approved=Object.entries(USERS).filter(([k,v])=>v.approved);
+  document.getElementById('member-count-label').textContent=approved.length+' members';
+  const grads=['linear-gradient(135deg,#e8230a,#ff6b1a)','linear-gradient(135deg,#3498db,#2ecc71)','linear-gradient(135deg,#9b59b6,#e8230a)','linear-gradient(135deg,#f39c12,#e8230a)'];
+  document.getElementById('members-grid').innerHTML=approved.map(([k,v],i)=>`
+    <div class="member-card fade-in">
+      <div class="member-card-avatar" style="background:${grads[i%grads.length]}">${v.avatar}</div>
+      <h3>${v.name}</h3><p>${v.role}</p>
+      <div class="member-role ${v.isOwner?'role-owner':'role-member'}">${v.isOwner?'👑 OWNER':'👥 MEMBER'}</div>
+      ${isOwner&&!v.isOwner?`<div class="member-actions"><button class="mem-btn" onclick="startCall('${k}','audio')">📞 Call</button><button class="mem-btn danger" onclick="removeMember('${k}')">🚫 Remove</button></div>`:''}
+    </div>`).join('');
+}
+function removeMember(uid){if(USERS[uid]){delete USERS[uid];initMembers();initAdminPanel();showToast('🚫 Member removed');}}
+
+// ── NOTIFICATIONS ────────────────────────────────────────
+function initNotifs(){renderNotifs();}
+function renderNotifs(){
+  const icons={msg:'💬',task:'✅',call:'📞'};
+  const unread=NOTIFICATIONS.filter(n=>!n.read).length;
+  document.getElementById('notif-badge').textContent=unread;
+  document.getElementById('notif-badge').style.display=unread>0?'flex':'none';
+  document.getElementById('notif-list').innerHTML=NOTIFICATIONS.map(n=>`
+    <div class="notif-item ${n.read?'':'unread'}" onclick="readNotif(${n.id})">
+      <div class="notif-icon ${n.type}">${icons[n.type]}</div>
+      <div><div class="notif-text">${n.text}</div><div class="notif-time">${n.time}</div></div>
+    </div>`).join('');
+}
+function readNotif(id){const n=NOTIFICATIONS.find(x=>x.id===id);if(n){n.read=true;renderNotifs();}}
+function markAllRead(){NOTIFICATIONS.forEach(n=>n.read=true);renderNotifs();}
+
+// ── ADMIN ────────────────────────────────────────────────
+function initAdminPanel(){
+  if(!isOwner) return;
+  const all=Object.entries(USERS);
+  const approved=all.filter(([k,v])=>v.approved).length;
+  const pending=all.filter(([k,v])=>!v.approved).length;
+  document.getElementById('admin-stats').innerHTML=`
+    <div class="stat-card"><div class="stat-num">${approved}</div><div class="stat-label">Members</div></div>
+    <div class="stat-card"><div class="stat-num">${pending}</div><div class="stat-label">Pending</div></div>
+    <div class="stat-card"><div class="stat-num">${TASKS.length}</div><div class="stat-label">Tasks</div></div>
+    <div class="stat-card"><div class="stat-num">${TASKS.filter(t=>t.needApproval).length}</div><div class="stat-label">Approvals</div></div>`;
+  const pList=all.filter(([k,v])=>!v.approved);
+  document.getElementById('pending-list').innerHTML=pList.length===0?'<div style="padding:20px;color:var(--grey);font-size:13px">No pending requests</div>':
+    pList.map(([k,v])=>`<div class="admin-row"><div class="conv-avatar" style="background:linear-gradient(135deg,var(--grey),#555)">${v.avatar}</div><div class="admin-row-info"><div class="admin-row-name">${v.name}</div><div class="admin-row-sub">${v.role}</div></div><div class="admin-row-actions"><button class="approve-btn" onclick="approveMember('${k}')">✓ APPROVE</button><button class="reject-btn" onclick="rejectMember('${k}')">✕ REJECT</button></div></div>`).join('');
+  document.getElementById('reports-list').innerHTML='<div style="padding:20px;color:var(--grey);font-size:13px">No active reports</div>';
+  document.getElementById('admin-members-list').innerHTML=all.filter(([k,v])=>v.approved&&!v.isOwner).map(([k,v])=>`<div class="admin-row"><div class="conv-avatar" style="background:linear-gradient(135deg,var(--red),var(--orange))">${v.avatar}</div><div class="admin-row-info"><div class="admin-row-name">${v.name}</div><div class="admin-row-sub">${v.role}</div></div><div class="admin-row-actions"><button class="reject-btn" onclick="removeMember('${k}');initAdminPanel()">🚫 REMOVE</button></div></div>`).join('');
+}
+function approveMember(uid){USERS[uid].approved=true;initAdminPanel();initMembers();initCallGrid();showToast('✅ Member approved!');playNotifSound();}
+function rejectMember(uid){delete USERS[uid];initAdminPanel();showToast('🚫 Member rejected');}
+
+// ── DESIGN CANVAS ────────────────────────────────────────
+function initCanvas(){
+  const canvas=document.getElementById('design-canvas');
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#1a1a1a'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  saveState();
+  canvas.addEventListener('mousedown',onDown);
+  canvas.addEventListener('mousemove',onMove);
+  canvas.addEventListener('mouseup',()=>{if(isDrawing){isDrawing=false;saveState();}});
+  canvas.addEventListener('mouseleave',()=>{isDrawing=false;});
+}
+function initSwatches(){
+  document.getElementById('swatches').innerHTML=colors.map(c=>`<div class="swatch${c===canvasColor?' active':''}" style="background:${c}" onclick="setColor('${c}')"></div>`).join('');
+  document.getElementById('stroke-slider').addEventListener('input',e=>{canvasStroke=+e.target.value;});
+}
+function setColor(c){canvasColor=c;initSwatches();}
+function setTool(t){canvasTool=t;document.querySelectorAll('.tool-btn').forEach(b=>b.classList.remove('active'));document.getElementById('tool-'+t)?.classList.add('active');}
+function onDown(e){
+  isDrawing=true; const r=e.target.getBoundingClientRect();
+  lastX=startX=e.clientX-r.left; lastY=startY=e.clientY-r.top;
+  const ctx=e.target.getContext('2d');
+  snapShot=ctx.getImageData(0,0,e.target.width,e.target.height);
+  if(canvasTool==='draw'||canvasTool==='erase'){ctx.beginPath();ctx.moveTo(lastX,lastY);}
+}
+function onMove(e){
+  if(!isDrawing) return;
+  const r=e.target.getBoundingClientRect();
+  const x=e.clientX-r.left,y=e.clientY-r.top;
+  const ctx=e.target.getContext('2d');
+  ctx.strokeStyle=canvasTool==='erase'?'#1a1a1a':canvasColor;
+  ctx.lineWidth=canvasTool==='erase'?canvasStroke*3:canvasStroke;
+  ctx.lineCap='round';ctx.lineJoin='round';
+  if(canvasTool==='draw'||canvasTool==='erase'){ctx.lineTo(x,y);ctx.stroke();}
+  else{
+    ctx.putImageData(snapShot,0,0);ctx.beginPath();
+    if(canvasTool==='line'){ctx.moveTo(startX,startY);ctx.lineTo(x,y);ctx.stroke();}
+    else if(canvasTool==='rect'){ctx.strokeRect(startX,startY,x-startX,y-startY);}
+    else if(canvasTool==='circle'){const rx=(x-startX)/2,ry=(y-startY)/2;ctx.ellipse(startX+rx,startY+ry,Math.abs(rx),Math.abs(ry),0,0,Math.PI*2);ctx.stroke();}
+  }
+  lastX=x;lastY=y;
+}
+function saveState(){const c=document.getElementById('design-canvas');canvasHistory.push(c.getContext('2d').getImageData(0,0,c.width,c.height));if(canvasHistory.length>30)canvasHistory.shift();}
+function undoCanvas(){if(canvasHistory.length<2)return;canvasHistory.pop();const c=document.getElementById('design-canvas');c.getContext('2d').putImageData(canvasHistory[canvasHistory.length-1],0,0);}
+function clearCanvas(){const c=document.getElementById('design-canvas');const ctx=c.getContext('2d');ctx.fillStyle='#1a1a1a';ctx.fillRect(0,0,c.width,c.height);saveState();}
+function addTextToCanvas(){
+  openModal('ADD TEXT',`<div class="modal-field"><label>Text</label><input id="canvas-text" type="text" placeholder="Your text..." /></div><div class="modal-field"><label>Font Size</label><input id="canvas-fsize" type="number" value="32" /></div>`,
+  [{label:'ADD',action:()=>{const text=document.getElementById('canvas-text').value;const size=+document.getElementById('canvas-fsize').value||32;const c=document.getElementById('design-canvas');const ctx=c.getContext('2d');ctx.font=`${size}px 'Bebas Neue'`;ctx.fillStyle=canvasColor;ctx.fillText(text,c.width/2-ctx.measureText(text).width/2,c.height/2);saveState();closeModal();}},{label:'CANCEL',action:closeModal,secondary:true}]);
+}
+function loadMockup(type){
+  clearCanvas();
+  const c=document.getElementById('design-canvas');const ctx=c.getContext('2d');
+  ctx.strokeStyle='rgba(255,255,255,.2)';ctx.lineWidth=2;
+  if(type==='tshirt'){
+    ctx.beginPath();ctx.moveTo(200,80);ctx.lineTo(150,60);ctx.lineTo(100,120);ctx.lineTo(150,140);ctx.lineTo(150,400);ctx.lineTo(550,400);ctx.lineTo(550,140);ctx.lineTo(600,120);ctx.lineTo(550,60);ctx.lineTo(500,80);ctx.bezierCurveTo(480,100,420,110,350,110);ctx.bezierCurveTo(280,110,220,100,200,80);ctx.stroke();
+    ctx.fillStyle='rgba(255,255,255,.03)';ctx.fill();
+    ctx.font="11px 'Barlow Condensed'";ctx.fillStyle='rgba(255,255,255,.3)';ctx.fillText('T-SHIRT — DRAW YOUR DESIGN HERE',220,455);
+  } else {
+    ctx.beginPath();ctx.moveTo(200,60);ctx.lineTo(140,50);ctx.lineTo(80,130);ctx.lineTo(80,200);ctx.lineTo(150,200);ctx.lineTo(150,420);ctx.lineTo(550,420);ctx.lineTo(550,200);ctx.lineTo(620,200);ctx.lineTo(620,130);ctx.lineTo(560,50);ctx.lineTo(500,60);ctx.bezierCurveTo(480,90,420,110,350,110);ctx.bezierCurveTo(280,110,220,90,200,60);ctx.stroke();
+    ctx.fillStyle='rgba(255,255,255,.03)';ctx.fill();
+    ctx.font="11px 'Barlow Condensed'";ctx.fillStyle='rgba(255,255,255,.3)';ctx.fillText('HOODIE — DRAW YOUR DESIGN HERE',220,470);
+  }
+  saveState();showToast('👕 Mockup loaded!');
+}
+function clearMockup(){clearCanvas();showToast('✖ Mockup removed');}
+function exportCanvas(fmt){const c=document.getElementById('design-canvas');const a=document.createElement('a');a.download='streetroots-design.'+fmt;a.href=c.toDataURL('image/png');a.click();showToast('⬇ Exported!');}
+
+// ── NAV ──────────────────────────────────────────────────
+function switchPanel(name, btn) {
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById(name+'-panel').classList.add('active');
+  if(btn) btn.classList.add('active');
+  if(name==='notifs') markAllRead();
+}
+
+// ── MODAL ────────────────────────────────────────────────
+function openModal(title, body, actions) {
+  document.getElementById('modal-title').textContent=title;
+  document.getElementById('modal-body').innerHTML=body;
+  document.getElementById('modal-footer').innerHTML=actions.map(a=>`<button class="modal-btn ${a.secondary?'secondary':'primary'}" onclick="(${a.action.toString()})()">${a.label}</button>`).join('');
+  document.getElementById('modal').classList.add('visible');
+}
+function closeModal(){document.getElementById('modal').classList.remove('visible');}
+document.getElementById('modal').addEventListener('click',e=>{if(e.target===document.getElementById('modal'))closeModal();});
+
+function openProfile(){
+  const u=USERS[currentUser];
+  openModal('MY PROFILE',`<div style="text-align:center;margin-bottom:20px"><div style="width:72px;height:72px;border-radius:50%;background:linear-gradient(135deg,var(--red),var(--orange));display:flex;align-items:center;justify-content:center;font-family:'Bebas Neue',sans-serif;font-size:30px;margin:0 auto 12px">${u?.avatar||'ME'}</div><div style="font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:2px">${u?.name||currentUser}</div><div style="font-size:13px;color:var(--grey);margin-top:4px">${u?.role||''}</div>${isOwner?'<div style="color:var(--orange);font-size:12px;letter-spacing:2px;font-family:Barlow Condensed;margin-top:8px">👑 OWNER</div>':''}</div>`,
+  [{label:'LOGOUT',action:()=>{location.reload();}},{label:'CLOSE',action:closeModal,secondary:true}]);
+}
+
+// Simulate incoming notification after 6 seconds
+setTimeout(()=>{
+  playNotifSound();
+  NOTIFICATIONS.unshift({id:Date.now(),type:'msg',text:'<strong>Kira</strong> sent you a new message 📸',time:'just now',read:false});
+  document.getElementById('notif-badge').textContent=NOTIFICATIONS.filter(n=>!n.read).length;
+  document.getElementById('notif-badge').style.display='flex';
+  showToast('🔔 New message from Kira');
+},6000);
+</script>
+</body>
+</html>
